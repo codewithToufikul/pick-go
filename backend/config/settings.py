@@ -134,3 +134,12 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 CORS_ALLOW_CREDENTIALS = True
+
+
+# Forgot Password Email Configuration
+
+EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+DEFAULT_FROM_EMAIL = "noreply@pickgo.com"
+
+FRONTEND_URL = "http://localhost:3000"
