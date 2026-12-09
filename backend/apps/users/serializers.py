@@ -63,7 +63,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             "photo",
             "photo_url",
         )
-        read_only_fields = ("id",)
+        read_only_fields = ("id", "role")
 
     def validate_email(self, value):
         if value and User.objects.filter(email__iexact=value).exists():

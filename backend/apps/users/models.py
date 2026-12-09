@@ -3,17 +3,19 @@ from django.db import models
 
 
 class User(AbstractUser):
-    """Custom user supporting normal customers and shop owners."""
+    """Custom user supporting admin, shop owners and customers."""
 
     class Role(models.TextChoices):
-        CUSTOMER = "customer", "Customer"
+        ADMIN = "admin", "Admin"
         SHOP_OWNER = "shop_owner", "Shop Owner"
+        CUSTOMER = "customer", "Customer"
 
     role = models.CharField(
         max_length=20,
         choices=Role.choices,
         default=Role.CUSTOMER,
     )
+
     phone = models.CharField(max_length=20, unique=True, null=True, blank=True)
     address = models.TextField(blank=True)
     photo = models.ImageField(upload_to="users/photos/", null=True, blank=True)
