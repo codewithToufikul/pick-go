@@ -7,7 +7,7 @@ A lightweight store ordering and order-tracking platform where **customers** can
 - **Backend:** Python, Django 5, Django REST Framework (DRF)
 - **Authentication:** JWT (`djangorestframework-simplejwt`)
 - **Database:** PostgreSQL 16 (via Docker)
-- **Frontend:** Next.js *(planned)*
+- **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS, Lucide React, Framer Motion
 
 ## Core Features & Domain Models
 
@@ -30,14 +30,22 @@ PIck&GO/
 ├── .env.example              # Environment template
 ├── requirements.txt          # Python dependencies
 ├── README.md
-└── backend/
-    ├── manage.py
-    ├── pyrightconfig.json    # IDE import root config
-    ├── config/               # Django settings, URLs, WSGI/ASGI
-    └── apps/
-        ├── users/            # Custom User model
-        ├── stores/           # Store & MenuItem models
-        └── orders/           # Order, OrderItem & CustomerFeedback models
+├── backend/
+│   ├── manage.py
+│   ├── pyrightconfig.json    # IDE import root config
+│   ├── config/               # Django settings, URLs, WSGI/ASGI
+│   └── apps/
+│       ├── users/            # Custom User model & JWT auth
+│       ├── stores/           # Store & MenuItem models
+│       └── orders/           # Order, OrderItem & CustomerFeedback models
+└── frontend/
+    └── src/
+        ├── app/              # Next.js App Router pages (Home, Shop, Cart, Checkout, Orders, Auth)
+        ├── components/       # Layout, Shop, Cart, Orders, Auth & flat illustrations
+        ├── context/          # AuthContext & CartContext
+        ├── hooks/            # useAuth & useCart
+        ├── lib/              # API client, JWT helpers & mock data fallback
+        └── types/            # TypeScript domain types
 ```
 
 ---
@@ -48,6 +56,7 @@ PIck&GO/
 
 - **Git**
 - **Python 3.11+** (tested with Python 3.15)
+- **Node.js 20+** & **npm** (for Next.js frontend)
 - **Docker Desktop** (for PostgreSQL)
 
 ### 1. Clone the Repository
@@ -104,6 +113,29 @@ python manage.py runserver
 ```
 
 The API will be available at `http://127.0.0.1:8000/`.
+
+---
+
+## Frontend Local Setup (`frontend/`)
+
+1. Open a new terminal in the `frontend` directory:
+   ```bash
+   cd frontend
+   ```
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Create `.env.local` and point it to the local Django API:
+   ```bash
+   echo "NEXT_PUBLIC_API_URL=http://localhost:8000/api" > .env.local
+   ```
+4. Start the Next.js development server:
+   ```bash
+   npm run dev
+   ```
+
+The frontend will be available at `http://localhost:3000/`.
 
 ---
 
