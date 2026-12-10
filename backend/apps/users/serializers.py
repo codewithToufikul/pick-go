@@ -63,7 +63,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             "photo",
             "photo_url",
         )
-        read_only_fields = ("id",)
+        read_only_fields = ("id", "role")
 
     def validate_email(self, value):
         if value and User.objects.filter(email__iexact=value).exists():
@@ -121,3 +121,46 @@ class ChangePasswordSerializer(serializers.Serializer):
                 {"new_password2": "New passwords do not match."}
             )
         return attrs
+
+
+
+class ForgotPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class VerifyResetTokenSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+
+    new_password = serializers.CharField(
+        write_only=True,
+        validators=[validate_password]
+    )
+
+    new_password2 = serializers.CharField(
+        write_only=True
+    )
+
+    def validate(self, attrs):
+        if attrs["new_password"] != attrs["new_password2"]:
+            raise serializers.ValidationError({
+                "new_password2": "Passwords do not match."
+            })
+
+        return attrs
+
+
+class GoogleLoginSerializer(serializers.Serializer):
+    """Serializer for verifying a Google OAuth ID token."""
+
+    id_token = serializers.CharField(required=True, write_only=True)
+    role = serializers.ChoiceField(
+        choices=User.Role.choices,
+        default=User.Role.CUSTOMER,
+        required=False,
+    )
