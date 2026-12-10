@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
+import { resolveUserAvatarUrl } from "@/lib/api";
 
 const DESKTOP_LINKS = [
   { href: "/", label: "Home" },
@@ -26,6 +27,7 @@ export function TopNav() {
   const { user } = useAuth();
   const { totalItems } = useCart();
   const [query, setQuery] = useState("");
+  const avatarUrl = resolveUserAvatarUrl(user);
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -110,9 +112,19 @@ export function TopNav() {
 
           <Link
             href={user ? "/profile" : "/login"}
-            className="flex items-center gap-1.5 h-10 px-3.5 rounded-[14px] border border-[#F1EDE8] bg-white text-sm font-medium text-[#1C1917] hover:border-[#EA580C] transition-colors"
+            className="flex items-center gap-2 h-10 px-3 rounded-[14px] border border-[#F1EDE8] bg-white text-sm font-medium text-[#1C1917] hover:border-[#EA580C] transition-colors"
           >
-            <UserIcon size={18} strokeWidth={2} className="text-[#1C1917]" />
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={avatarUrl}
+                alt={user?.username ?? "Profile"}
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-full object-cover shrink-0"
+              />
+            ) : (
+              <UserIcon size={18} strokeWidth={2} className="text-[#1C1917]" />
+            )}
             <span className="hidden sm:inline truncate max-w-[140px]">
               {user
                 ? `${user.first_name} ${user.last_name}`.trim() || user.username

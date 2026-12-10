@@ -10,6 +10,48 @@ import {
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
 
+const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
+
+export function resolveUserAvatarUrl(user: {
+  photo?: string | null;
+  photo_url?: string;
+} | null): string | null {
+  if (!user) return null;
+  if (user.photo) {
+    return user.photo.startsWith("http")
+      ? user.photo
+      : `${API_ORIGIN}${user.photo}`;
+  }
+  return user.photo_url || null;
+}
+
+export async function apiFormFetch<T>(
+  endpoint: string,
+  formData: FormData,
+  token?: string | null,
+  method: "POST" | "PATCH" | "PUT" = "PATCH"
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.json().catch(() => ({}));
+    const message =
+      errorBody.detail ||
+      errorBody.non_field_errors?.[0] ||
+      Object.values(errorBody).flat()[0] ||
+      `Request failed with status ${response.status}`;
+    throw new Error(String(message));
+  }
+
+  return response.json() as Promise<T>;
+}
+
 export interface ApiRequestOptions extends RequestInit {
   token?: string | null;
 }

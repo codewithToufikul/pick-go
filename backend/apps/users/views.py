@@ -1,4 +1,5 @@
 from rest_framework import generics, status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -67,6 +68,7 @@ class ProfileView(generics.RetrieveUpdateAPIView):
 
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_object(self):
         return self.request.user
@@ -297,6 +299,9 @@ class GoogleLoginView(APIView):
             )
             user.set_unusable_password()
             user.save()
+        elif not user.photo_url and idinfo.get("picture"):
+            user.photo_url = idinfo["picture"]
+            user.save(update_fields=["photo_url"])
 
         refresh = RefreshToken.for_user(user)
         return Response(
