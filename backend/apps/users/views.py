@@ -16,10 +16,13 @@ from django.utils.http import urlsafe_base64_decode
 
 from django.core.exceptions import ValidationError
 from django.contrib.auth.password_validation import validate_password
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 
 
 from .serializers import (
     ForgotPasswordSerializer,
+    GoogleLoginSerializer,
     VerifyResetTokenSerializer,
     ResetPasswordSerializer,
 )
@@ -225,5 +228,82 @@ class ResetPasswordView(APIView):
 
         return Response(
             {"detail": "Password reset successfully."},
+            status=status.HTTP_200_OK,
+        )
+
+
+def _unique_username_from_email(email: str) -> str:
+    base = email.split("@")[0].replace(".", "_")[:24] or "user"
+    candidate = base
+    suffix = 1
+    while User.objects.filter(username=candidate).exists():
+        candidate = f"{base}_{suffix}"
+        suffix += 1
+    return candidate
+
+
+class GoogleLoginView(APIView):
+    """Verify Google ID token and issue Pick&Go JWT access/refresh tokens."""
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        if not settings.GOOGLE_CLIENT_ID:
+            return Response(
+                {"detail": "Google Sign-In is not configured on the server."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        serializer = GoogleLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        token = serializer.validated_data["id_token"]
+        role = serializer.validated_data.get("role", User.Role.CUSTOMER)
+
+        try:
+            idinfo = google_id_token.verify_oauth2_token(
+                token,
+                google_requests.Request(),
+                settings.GOOGLE_CLIENT_ID,
+                clock_skew_in_seconds=10,
+            )
+        except ValueError as exc:
+            detail = (
+                f"Invalid or expired Google token: {exc}"
+                if settings.DEBUG
+                else "Invalid or expired Google token."
+            )
+            return Response(
+                {"detail": detail},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not idinfo.get("email_verified"):
+            return Response(
+                {"detail": "Google account email is not verified."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        email = idinfo["email"]
+        user = User.objects.filter(email__iexact=email).first()
+
+        if user is None:
+            user = User(
+                username=_unique_username_from_email(email),
+                email=email,
+                first_name=idinfo.get("given_name", ""),
+                last_name=idinfo.get("family_name", ""),
+                photo_url=idinfo.get("picture", ""),
+                role=role,
+            )
+            user.set_unusable_password()
+            user.save()
+
+        refresh = RefreshToken.for_user(user)
+        return Response(
+            {
+                "user": UserSerializer(user).data,
+                "refresh": str(refresh),
+                "access": str(refresh.access_token),
+            },
             status=status.HTTP_200_OK,
         )

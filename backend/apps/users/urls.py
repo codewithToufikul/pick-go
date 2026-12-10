@@ -9,10 +9,12 @@ from .views import (
     ForgotPasswordView,
     VerifyResetTokenView,
     ResetPasswordView,
+    GoogleLoginView,
 )
 
 urlpatterns = [
     path("register/", RegisterView.as_view(), name="user-register"),
+    path("google-login/", GoogleLoginView.as_view(), name="google-login"),
     path("me/", ProfileView.as_view(), name="user-profile"),
     path("change-password/", ChangePasswordView.as_view(), name="user-change-password"),
     path("logout/", LogoutView.as_view(), name="user-logout"),

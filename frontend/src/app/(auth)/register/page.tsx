@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { AuthShell } from "@/components/auth/AuthShell";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch } from "@/lib/api";
 import { saveTokens } from "@/lib/auth";
@@ -239,6 +240,12 @@ export default function RegisterPage() {
         >
           {isSubmitting ? "Creating Account..." : "Create Account"}
         </motion.button>
+
+        <GoogleAuthButton
+          role={role}
+          onSuccess={() => router.push("/")}
+          onError={(msg) => setError(msg)}
+        />
 
         <p className="text-center text-xs text-[#78716C] pt-1">
           Already have an account?{" "}

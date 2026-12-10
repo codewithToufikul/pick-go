@@ -113,8 +113,10 @@ export function TopNav() {
             className="flex items-center gap-1.5 h-10 px-3.5 rounded-[14px] border border-[#F1EDE8] bg-white text-sm font-medium text-[#1C1917] hover:border-[#EA580C] transition-colors"
           >
             <UserIcon size={18} strokeWidth={2} className="text-[#1C1917]" />
-            <span className="hidden sm:inline">
-              {user ? user.username : "Login"}
+            <span className="hidden sm:inline truncate max-w-[140px]">
+              {user
+                ? `${user.first_name} ${user.last_name}`.trim() || user.username
+                : "Login"}
             </span>
           </Link>
 

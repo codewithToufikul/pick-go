@@ -153,3 +153,14 @@ class ResetPasswordSerializer(serializers.Serializer):
             })
 
         return attrs
+
+
+class GoogleLoginSerializer(serializers.Serializer):
+    """Serializer for verifying a Google OAuth ID token."""
+
+    id_token = serializers.CharField(required=True, write_only=True)
+    role = serializers.ChoiceField(
+        choices=User.Role.choices,
+        default=User.Role.CUSTOMER,
+        required=False,
+    )

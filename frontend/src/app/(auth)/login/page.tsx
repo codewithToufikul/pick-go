@@ -6,6 +6,7 @@ import { Suspense, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import { Eye, EyeOff } from "lucide-react";
 import { AuthShell } from "@/components/auth/AuthShell";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { useAuth } from "@/hooks/useAuth";
 
 function LoginForm() {
@@ -132,12 +133,13 @@ function LoginForm() {
         {isSubmitting ? "Signing in..." : "Login"}
       </motion.button>
 
-      <button
-        type="button"
-        className="w-full h-12 rounded-[14px] bg-white border border-[#F1EDE8] hover:border-[#EA580C] text-sm font-medium text-[#1C1917] transition-colors"
-      >
-        or continue with Google
-      </button>
+      <GoogleAuthButton
+        onSuccess={() => {
+          const nextUrl = searchParams.get("next") || "/";
+          router.push(nextUrl);
+        }}
+        onError={(msg) => setError(msg)}
+      />
 
       <p className="text-center text-xs text-[#78716C] pt-1">
         Don&apos;t have an account?{" "}
