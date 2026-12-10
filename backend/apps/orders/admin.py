@@ -13,14 +13,17 @@ class OrderAdmin(admin.ModelAdmin):
         "id",
         "customer",
         "store",
+        "order_type",
         "status",
+        "payment_status",
         "payment_method",
         "advance_amount",
+        "paid_amount",
         "total_amount",
         "created_at",
     )
-    list_filter = ("status", "payment_method", "store")
-    search_fields = ("id", "customer__username", "store__name")
+    list_filter = ("status", "payment_status", "order_type", "payment_method", "store")
+    search_fields = ("id", "customer__username", "store__name", "transaction_id")
     inlines = [OrderItemInline]
 
 
