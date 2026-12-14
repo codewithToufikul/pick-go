@@ -1,110 +1,129 @@
 ﻿from decimal import Decimal
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APITestCase
 from apps.stores.models import MenuItem, Store
-from .models import CustomerFeedback, Order, OrderItem, Payment
+from .models import Order
+from .payment_gateway import PaymentGatewayService
 
 User = get_user_model()
 
 
-class OrderPhase2ModelTests(TestCase):
+class Phase4PaymentAndOrderLifecycleTests(APITestCase):
     def setUp(self):
-        self.owner = User.objects.create_user(
-            username="shop_owner_test",
-            password="password123",
-            role="shop_owner",
-        )
-        self.other_owner = User.objects.create_user(
-            username="other_owner_test",
-            password="password123",
-            role="shop_owner",
-        )
-        self.customer = User.objects.create_user(
-            username="customer_test",
-            password="password123",
-            role="customer",
-        )
-        self.store = Store.objects.create(
-            owner=self.owner,
-            name="Test Bakery",
-        )
-        self.item_burger = MenuItem.objects.create(
-            store=self.store,
-            name="Special Burger",
-            price=Decimal("250.00"),
-            is_available=True,
-        )
-        self.item_coffee = MenuItem.objects.create(
-            store=self.store,
-            name="Cold Coffee",
-            price=Decimal("150.00"),
-            is_available=True,
-        )
+        self.customer1 = User.objects.create_user(username="customer1", email="c1@test.com", password="Password123!")
+        self.customer2 = User.objects.create_user(username="customer2", email="c2@test.com", password="Password123!")
+        self.owner1 = User.objects.create_user(username="owner1", email="o1@test.com", password="Password123!")
+        self.owner2 = User.objects.create_user(username="owner2", email="o2@test.com", password="Password123!")
 
-    def test_order_totals_snapshots_and_50_50_payment_workflow(self):
-        order = Order.objects.create(
-            customer=self.customer,
-            store=self.store,
-            order_type=Order.OrderType.PICKUP,
-        )
-        oi1 = OrderItem.objects.create(order=order, menu_item=self.item_burger, quantity=2)
-        oi2 = OrderItem.objects.create(order=order, menu_item=self.item_coffee, quantity=1)
+        self.store1 = Store.objects.create(owner=self.owner1, name="Amal Live Bakery", address="Mohammadpur, Dhaka")
+        self.store2 = Store.objects.create(owner=self.owner2, name="Other Store", address="Dhanmondi, Dhaka")
 
-        order.refresh_from_db()
-        self.assertEqual(oi1.item_name, "Special Burger")
-        self.assertEqual(oi1.unit_price, Decimal("250.00"))
-        self.assertEqual(oi1.subtotal, Decimal("500.00"))
-        self.assertEqual(oi2.subtotal, Decimal("150.00"))
+        self.item1 = MenuItem.objects.create(store=self.store1, name="Chicken Burger", price=Decimal("300.00"), is_available=True)
+        self.item2 = MenuItem.objects.create(store=self.store1, name="Cold Coffee", price=Decimal("200.00"), is_available=True)
+        self.unavailable_item = MenuItem.objects.create(store=self.store1, name="Sold Out Cake", price=Decimal("500.00"), is_available=False)
+        self.other_store_item = MenuItem.objects.create(store=self.store2, name="Pizza", price=Decimal("600.00"), is_available=True)
 
-        self.assertEqual(order.total_amount, Decimal("650.00"))
-        self.assertEqual(order.advance_amount, Decimal("325.00"))
-        self.assertEqual(order.remaining_amount, Decimal("650.00"))
+    def _create_sample_order(self):
+        self.client.force_authenticate(user=self.customer1)
+        payload = {
+            "store": self.store1.id,
+            "order_type": "pickup",
+            "payment_method": "bkash",
+            "items": [
+                {"menu_item_id": self.item1.id, "quantity": 2},
+                {"menu_item_id": self.item2.id, "quantity": 2},
+            ],
+        }
+        return self.client.post(reverse("order-list-create"), payload, format="json")
+
+    def test_menuitem_integration_and_50_50_calculation(self):
+        self.client.force_authenticate(user=self.customer1)
+        bad_res = self.client.post(reverse("order-list-create"), {"store": self.store1.id, "items": [{"menu_item_id": self.unavailable_item.id, "quantity": 1}]}, format="json")
+        self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        cross_res = self.client.post(reverse("order-list-create"), {"store": self.store1.id, "items": [{"menu_item_id": self.other_store_item.id, "quantity": 1}]}, format="json")
+        self.assertEqual(cross_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+        res = self._create_sample_order()
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        order_data = res.data["order"]
+        self.assertEqual(Decimal(order_data["total_amount"]), Decimal("1000.00"))
+        self.assertEqual(Decimal(order_data["advance_amount"]), Decimal("500.00"))
+        self.assertEqual(Decimal(order_data["remaining_amount"]), Decimal("1000.00"))
+        self.assertEqual(order_data["status"], Order.Status.PENDING)
+        self.assertEqual(order_data["payment_status"], Order.PaymentStatus.UNPAID)
+
+    def test_payment_initiation_webhook_signature_duplicate_and_failed_handling(self):
+        order_id = self._create_sample_order().data["order"]["id"]
+        init_res = self.client.post(reverse("order-payment-initiate", kwargs={"pk": order_id}), {"payment_type": "advance", "payment_method": "bkash", "gateway_name": "bkash_pg"}, format="json")
+        self.assertEqual(init_res.status_code, status.HTTP_201_CREATED)
+        txn_id = init_res.data["payment"]["transaction_id"]
+
+        webhook_payload = {"transaction_id": txn_id, "order_id": order_id, "amount": "500.00", "status": "SUCCESS", "gateway_name": "bkash_pg"}
+        fake_res = self.client.post(reverse("payment-webhook-verify"), webhook_payload, format="json", HTTP_X_PAYMENT_SIGNATURE="invalid-signature")
+        self.assertIn(fake_res.status_code, [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN])
+
+        sig = PaymentGatewayService.generate_signature(webhook_payload)
+        ok_res = self.client.post(reverse("payment-webhook-verify"), webhook_payload, format="json", HTTP_X_PAYMENT_SIGNATURE=sig)
+        self.assertEqual(ok_res.status_code, status.HTTP_200_OK)
+        order = Order.objects.get(pk=order_id)
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PARTIAL)
+        self.assertEqual(order.status, Order.Status.CONFIRMED)
+
+        dup_res = self.client.post(reverse("payment-webhook-verify"), webhook_payload, format="json", HTTP_X_PAYMENT_SIGNATURE=sig)
+        self.assertEqual(dup_res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_failed_payment_keeps_order_unconfirmed(self):
+        order_id = self._create_sample_order().data["order"]["id"]
+        init_res = self.client.post(reverse("order-payment-initiate", kwargs={"pk": order_id}), {"payment_type": "advance"}, format="json")
+        txn_id = init_res.data["payment"]["transaction_id"]
+        fail_payload = {"transaction_id": txn_id, "order_id": order_id, "amount": "500.00", "status": "FAILED", "gateway_name": "generic_gateway"}
+        sig = PaymentGatewayService.generate_signature(fail_payload)
+        res = self.client.post(reverse("payment-webhook-verify"), fail_payload, format="json", HTTP_X_PAYMENT_SIGNATURE=sig)
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        order = Order.objects.get(pk=order_id)
         self.assertEqual(order.status, Order.Status.PENDING)
         self.assertEqual(order.payment_status, Order.PaymentStatus.UNPAID)
 
-        Payment.objects.create(
-            order=order,
-            payment_type=Payment.PaymentType.ADVANCE,
-            amount=Decimal("325.00"),
-            payment_method=Order.PaymentMethod.BKASH,
-            transaction_id="ADV1001",
-            payment_status=Payment.Status.VERIFIED,
-        )
-        order.refresh_from_db()
-        self.assertEqual(order.payment_status, Order.PaymentStatus.PARTIAL)
-        self.assertEqual(order.status, Order.Status.CONFIRMED)
-        self.assertEqual(order.remaining_amount, Decimal("325.00"))
+    def test_role_isolation_status_transitions_and_balance_payment(self):
+        order_id = self._create_sample_order().data["order"]["id"]
 
-        with self.assertRaises(PermissionError):
-            order.transition_status(Order.Status.PREPARING, user=self.other_owner)
+        self.client.force_authenticate(user=self.customer2)
+        self.assertEqual(self.client.get(reverse("order-track", kwargs={"pk": order_id})).status_code, status.HTTP_404_NOT_FOUND)
 
-        order.transition_status(Order.Status.PREPARING, user=self.owner)
-        order.transition_status(Order.Status.READY, user=self.owner)
-        order.transition_status(Order.Status.PICKED_UP, user=self.owner)
-        self.assertEqual(order.status, Order.Status.PICKED_UP)
+        self.client.force_authenticate(user=self.owner2)
+        self.assertEqual(self.client.patch(reverse("order-status-update", kwargs={"pk": order_id}), {"status": "cancelled"}, format="json").status_code, status.HTTP_403_FORBIDDEN)
 
-        Payment.objects.create(
-            order=order,
-            payment_type=Payment.PaymentType.BALANCE,
-            amount=Decimal("325.00"),
-            payment_method=Order.PaymentMethod.CASH_ON_DELIVERY,
-            payment_status=Payment.Status.VERIFIED,
-        )
-        order.refresh_from_db()
-        self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
-        self.assertEqual(order.remaining_amount, Decimal("0.00"))
+        self.client.force_authenticate(user=self.owner1)
+        self.assertEqual(self.client.patch(reverse("order-status-update", kwargs={"pk": order_id}), {"status": "confirmed"}, format="json").status_code, status.HTTP_400_BAD_REQUEST)
 
-        fb = CustomerFeedback.objects.create(
-            order=order,
-            customer=self.customer,
-            rating=5,
-            review="Fresh and fast!",
-            store_status="Open",
-        )
-        self.assertEqual(order.feedback, fb)
+        self.client.force_authenticate(user=self.customer1)
+        init_res = self.client.post(reverse("order-payment-initiate", kwargs={"pk": order_id}), {"payment_type": "advance"}, format="json")
+        txn_id = init_res.data["payment"]["transaction_id"]
+        payload = {"transaction_id": txn_id, "order_id": order_id, "amount": "500.00", "status": "SUCCESS", "gateway_name": "generic_gateway"}
+        self.client.post(reverse("payment-webhook-verify"), payload, format="json", HTTP_X_PAYMENT_SIGNATURE=PaymentGatewayService.generate_signature(payload))
 
-    def test_invalid_status_skip_raises_validation_error(self):
-        order = Order.objects.create(customer=self.customer, store=self.store)
-        with self.assertRaises(ValidationError):
-            order.transition_status(Order.Status.READY, user=self.owner)
+        self.client.force_authenticate(user=self.owner1)
+        self.assertEqual(self.client.patch(reverse("order-status-update", kwargs={"pk": order_id}), {"status": "delivered"}, format="json").status_code, status.HTTP_400_BAD_REQUEST)
+
+        for next_st in ["preparing", "ready", "picked_up"]:
+            r = self.client.patch(reverse("order-status-update", kwargs={"pk": order_id}), {"status": next_st}, format="json")
+            self.assertEqual(r.status_code, status.HTTP_200_OK)
+
+        self.client.force_authenticate(user=self.customer1)
+        self.assertEqual(self.client.post(reverse("order-complete-payment", kwargs={"pk": order_id}), {"payment_method": "cash_on_delivery"}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.owner1)
+        bal_res = self.client.post(reverse("order-complete-payment", kwargs={"pk": order_id}), {"payment_method": "cash_on_delivery"}, format="json")
+        self.assertEqual(bal_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(bal_res.data["order"]["payment_status"], Order.PaymentStatus.PAID)
+        self.assertEqual(Decimal(bal_res.data["order"]["remaining_amount"]), Decimal("0.00"))
+
+        self.client.force_authenticate(user=self.customer1)
+        track_res = self.client.get(reverse("order-track", kwargs={"pk": order_id}))
+        self.assertEqual(track_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(track_res.data["item_quantity"], 4)
+        self.assertEqual(len(track_res.data["ordered_items"]), 2)
+        self.assertIn("created_at", track_res.data)

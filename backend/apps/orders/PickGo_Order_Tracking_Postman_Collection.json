@@ -1,0 +1,77 @@
+﻿{
+  "info": {
+    "name": "PickGo Order Tracking & 50-50 Payment API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000" },
+    { "key": "customer_token", "value": "" },
+    { "key": "owner_token", "value": "" },
+    { "key": "order_id", "value": "1" },
+    { "key": "transaction_id", "value": "" },
+    { "key": "webhook_signature", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Create Order",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+        "body": { "mode": "raw", "raw": "{\"store\": 1, \"order_type\": \"pickup\", \"payment_method\": \"bkash\", \"items\": [{\"menu_item_id\": 1, \"quantity\": 2}]}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/orders/"
+      }
+    },
+    {
+      "name": "2. Initiate Advance Payment",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+        "body": { "mode": "raw", "raw": "{\"payment_type\": \"advance\", \"payment_method\": \"bkash\"}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/orders/{{order_id}}/payments/initiate/"
+      }
+    },
+    {
+      "name": "3. Verify Payment Webhook",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-Payment-Signature", "value": "{{webhook_signature}}" }],
+        "body": { "mode": "raw", "raw": "{\"transaction_id\": \"{{transaction_id}}\", \"order_id\": {{order_id}}, \"amount\": \"500.00\", \"status\": \"SUCCESS\"}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/orders/payments/webhook/"
+      }
+    },
+    {
+      "name": "4. Update Order Status (Owner)",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Authorization", "value": "Bearer {{owner_token}}" }],
+        "body": { "mode": "raw", "raw": "{\"status\": \"preparing\"}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/orders/{{order_id}}/status/"
+      }
+    },
+    {
+      "name": "5. Complete Balance Payment (Owner)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{owner_token}}" }],
+        "body": { "mode": "raw", "raw": "{\"payment_method\": \"cash_on_delivery\"}", "options": { "raw": { "language": "json" } } },
+        "url": "{{base_url}}/api/orders/{{order_id}}/complete-payment/"
+      }
+    },
+    {
+      "name": "6. Track Order (Customer)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{customer_token}}" }],
+        "url": "{{base_url}}/api/orders/{{order_id}}/track/"
+      }
+    },
+    {
+      "name": "7. Shop Owner Dashboard",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{owner_token}}" }],
+        "url": "{{base_url}}/api/orders/owner/dashboard/?status=incoming"
+      }
+    }
+  ]
+}
