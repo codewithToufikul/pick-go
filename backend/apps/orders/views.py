@@ -1,4 +1,4 @@
-from decimal import Decimal
+﻿from decimal import Decimal
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -100,14 +100,18 @@ class OrderStatusUpdateView(APIView):
 
 class PaymentInitiateView(APIView):
     """
-    Step 1 & 2: Initiates a gateway-independent PENDING payment and returns a transaction_id.
-    Does NOT mark payment as verified—only the signed gateway webhook can verify payments.
+    Initiates a gateway-independent PENDING payment and prevents duplicate pending payments
+    for the same order and payment_type.
     """
 
     permission_classes = [permissions.IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request, pk):
-        order = get_object_or_404(Order.objects.select_related("store", "customer"), pk=pk)
+        order = get_object_or_404(
+            Order.objects.select_for_update().select_related("store", "customer"),
+            pk=pk,
+        )
 
         if order.customer_id != request.user.id and not (request.user.is_staff or request.user.is_superuser):
             raise PermissionDenied("Only the customer who placed this order can initiate payment.")
@@ -136,6 +140,25 @@ class PaymentInitiateView(APIView):
         if amount <= Decimal("0.00"):
             raise ValidationError({"detail": "No payable amount remaining for this payment type."})
 
+        # Prevent duplicate PENDING payment records for the same order & payment_type
+        existing_pending = (
+            Payment.objects.select_for_update()
+            .filter(
+                order=order,
+                payment_type=payment_type,
+                payment_status=Payment.Status.PENDING,
+            )
+            .order_by("-payment_date")
+            .first()
+        )
+        if existing_pending:
+            raise ValidationError(
+                {
+                    "detail": f"A pending {payment_type} payment already exists for this order.",
+                    "transaction_id": existing_pending.transaction_id,
+                }
+            )
+
         try:
             payment = Payment.objects.create(
                 order=order,
@@ -159,8 +182,8 @@ class PaymentInitiateView(APIView):
 
 class PaymentWebhookVerifyView(APIView):
     """
-    Step 2: Gateway-independent webhook/callback endpoint with HMAC-SHA256 signature verification,
-    duplicate transaction prevention, and failed payment handling.
+    Gateway-independent webhook/callback endpoint with fail-closed HMAC-SHA256 signature verification,
+    duplicate transaction prevention, strict amount validation, and failed payment handling.
     """
 
     permission_classes = [permissions.AllowAny]
@@ -206,7 +229,7 @@ class PaymentWebhookVerifyView(APIView):
                 status=status.HTTP_200_OK,
             )
 
-        if paid_amount != payment.amount:
+        if Decimal(str(paid_amount)) != Decimal(str(payment.amount)):
             raise ValidationError(
                 {"amount": f"Amount mismatch. Expected {payment.amount} BDT, received {paid_amount} BDT."}
             )
@@ -305,7 +328,7 @@ class FinalPaymentCompleteView(APIView):
 
 
 class OrderTrackingView(APIView):
-    """Step 4: Customer Order Tracking API with items, quantities, payment breakdown & timestamps."""
+    """Customer & Store Owner Order Tracking API with items, quantities, payment breakdown & timestamps."""
 
     permission_classes = [permissions.IsAuthenticated]
 
@@ -384,7 +407,7 @@ class OrderTrackingView(APIView):
 
 class ShopOwnerOrderDashboardView(generics.ListAPIView):
     """
-    Step 5: Shop Owner Order Management API.
+    Shop Owner Order Management API.
     Supports filtering by ?status=incoming|pending|confirmed|preparing|ready|completed|cancelled
     and optional ?store_id=<id>. Strictly scoped to stores owned by request.user.
     """
