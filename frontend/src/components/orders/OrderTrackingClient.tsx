@@ -4,38 +4,32 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   CheckCircle2,
   Clock,
   MapPin,
   Navigation,
-  Phone,
   Star,
   Truck,
-  UserCheck,
 } from "lucide-react";
 import {
   completeFinalPayment,
   fetchOrderTrack,
   submitOrderFeedback,
   verifyAdvancePayment,
+  type BackendOrder,
   type BackendOrderTracking,
 } from "@/lib/api";
 import { getStoredTokens } from "@/lib/auth";
-import { MOCK_ORDERS, type MockOrder } from "@/lib/mock-data";
-
-const FALLBACK_STEPS: MockOrder["status"][] = [
-  "Order Placed",
-  "Confirmed",
-  "Preparing",
-  "Out for Delivery",
-  "Delivered",
-];
 
 export function OrderTrackingClient({ orderId }: { orderId: string }) {
-  const [order, setOrder] = useState<MockOrder>(MOCK_ORDERS[0]);
+  const [detail, setDetail] = useState<BackendOrder | null>(null);
   const [tracking, setTracking] = useState<BackendOrderTracking | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
   const [advanceTxId, setAdvanceTxId] = useState("");
   const [isVerifyingAdvance, setIsVerifyingAdvance] = useState(false);
   const [isCompletingBalance, setIsCompletingBalance] = useState(false);
@@ -51,37 +45,76 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
 
   const loadTracking = useCallback(async () => {
     const tokens = getStoredTokens();
-    const res = await fetchOrderTrack(orderId, tokens?.access);
-    setOrder(res.order);
-    setTracking(res.tracking ?? null);
+    if (!tokens) return;
+
+    try {
+      const res = await fetchOrderTrack(orderId, tokens.access);
+      setDetail(res.detail);
+      setTracking(res.tracking);
+      setLoadError("");
+      if (res.detail?.feedback) {
+        setFeedbackSent(true);
+      }
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Order not found."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   }, [orderId]);
 
   useEffect(() => {
     let active = true;
     const tokens = getStoredTokens();
-    fetchOrderTrack(orderId, tokens?.access).then((res) => {
-      if (!active) return;
-      setOrder(res.order);
-      setTracking(res.tracking ?? null);
-    });
+    if (!tokens) {
+      Promise.resolve().then(() => {
+        if (active) setIsLoading(false);
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    fetchOrderTrack(orderId, tokens.access)
+      .then((res) => {
+        if (!active) return;
+        setDetail(res.detail);
+        setTracking(res.tracking);
+        setLoadError("");
+        if (res.detail?.feedback) {
+          setFeedbackSent(true);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(
+          err instanceof Error ? err.message : "Order not found."
+        );
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
     return () => {
       active = false;
     };
   }, [orderId]);
 
-  const fallbackIndex = Math.max(FALLBACK_STEPS.indexOf(order.status), 0);
-  const timeline = tracking?.timeline
-    ? tracking.timeline
-    : FALLBACK_STEPS.map((label, idx) => ({
-        status: label,
-        label,
-        completed: idx < fallbackIndex,
-        current: idx === fallbackIndex,
-      }));
+  useEffect(() => {
+    if (
+      !tracking ||
+      ["delivered", "picked_up", "cancelled"].includes(tracking.current_status)
+    ) {
+      return;
+    }
 
-  const isCompletedOrder =
-    tracking?.current_status === "delivered" ||
-    tracking?.current_status === "picked_up";
+    const intervalId = setInterval(() => {
+      void loadTracking();
+    }, 10000);
+
+    return () => clearInterval(intervalId);
+  }, [tracking, loadTracking]);
 
   async function handleVerifyAdvance(e: FormEvent) {
     e.preventDefault();
@@ -99,7 +132,12 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
         String(tracking.order_id),
         {
           paid_amount: Number(tracking.payment_summary.advance_amount),
-          payment_method: "bkash",
+          payment_method:
+            (detail?.payment_method as
+              | "cash_on_delivery"
+              | "bkash"
+              | "nagad"
+              | "card") || "bkash",
           transaction_id: advanceTxId.trim() || `PG-ADV-${tracking.order_id}`,
         },
         tokens.access
@@ -130,7 +168,12 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
       const res = await completeFinalPayment(
         String(tracking.order_id),
         {
-          payment_method: "cash_on_delivery",
+          payment_method:
+            (detail?.payment_method as
+              | "cash_on_delivery"
+              | "bkash"
+              | "nagad"
+              | "card") || "cash_on_delivery",
           transaction_id: `PG-BAL-${tracking.order_id}`,
         },
         tokens.access
@@ -171,6 +214,7 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
       );
       setFeedbackSent(true);
       setActionMessage(res.message);
+      await loadTracking();
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Failed to submit feedback."
@@ -179,6 +223,49 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
       setIsSubmittingFeedback(false);
     }
   }
+
+  if (isLoading) {
+    return (
+      <div className="card-surface p-8 text-center text-sm text-[#78716C]">
+        Loading live order tracking...
+      </div>
+    );
+  }
+
+  if (loadError || !tracking) {
+    return (
+      <div className="space-y-4 max-w-lg mx-auto">
+        <Link
+          href="/orders"
+          className="inline-flex items-center gap-2 text-sm font-medium text-[#78716C] hover:text-[#1C1917]"
+        >
+          <ArrowLeft size={18} strokeWidth={2} />
+          Back to Orders
+        </Link>
+        <div className="card-surface p-8 text-center space-y-3">
+          <div className="w-12 h-12 rounded-[14px] bg-[#FFE8D6] text-[#EA580C] flex items-center justify-center mx-auto">
+            <AlertCircle size={22} strokeWidth={2} />
+          </div>
+          <h1 className="text-xl font-semibold text-[#1C1917]">
+            Order not found
+          </h1>
+          <p className="text-sm text-[#78716C]">
+            {loadError || "We could not find tracking details for this order."}
+          </p>
+          <Link
+            href="/orders"
+            className="inline-flex items-center justify-center h-11 px-5 rounded-[14px] bg-[#EA580C] text-white text-sm font-semibold"
+          >
+            View My Orders
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const isCompletedOrder =
+    tracking.current_status === "delivered" ||
+    tracking.current_status === "picked_up";
 
   return (
     <div className="space-y-6">
@@ -220,18 +307,18 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
         <div>
           <p className="text-xs font-medium text-[#78716C]">Live Tracking</p>
           <h1 className="text-2xl font-semibold text-[#1C1917] mt-0.5">
-            Order {order.orderNumber}
+            Order #PG-{tracking.order_id}
           </h1>
           <p className="text-sm text-[#78716C] mt-1">
-            {order.shopName} &bull; {order.paymentMethod} &bull; ৳{order.total}
+            {tracking.store_name} &bull;{" "}
+            {detail?.order_type_display || tracking.order_type} &bull; ৳
+            {tracking.payment_summary.total_amount}
           </p>
         </div>
 
         <div className="px-4 py-2.5 rounded-[14px] bg-[#FFE8D6] text-[#EA580C] flex items-center gap-2 text-sm font-semibold">
           <Clock size={18} strokeWidth={2} />
-          {tracking
-            ? tracking.current_status_display
-            : `Arriving in ${order.etaMinutes} min`}
+          {tracking.current_status_display}
         </div>
       </motion.section>
 
@@ -243,7 +330,7 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
           </h2>
 
           <ol className="space-y-4">
-            {timeline.map((step, index) => (
+            {tracking.timeline.map((step, index) => (
               <li key={step.status} className="flex items-start gap-3.5">
                 <div className="flex flex-col items-center">
                   <span
@@ -261,7 +348,7 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
                       index + 1
                     )}
                   </span>
-                  {index < timeline.length - 1 && (
+                  {index < tracking.timeline.length - 1 && (
                     <span
                       className={`w-0.5 h-7 mt-1 ${
                         step.completed ? "bg-[#16A34A]" : "bg-[#F1EDE8]"
@@ -293,8 +380,7 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
           </ol>
 
           {/* 50% Advance Payment Action */}
-          {tracking &&
-            tracking.payment_summary.payment_status === "unpaid" &&
+          {tracking.payment_summary.payment_status === "unpaid" &&
             !tracking.is_cancelled && (
               <form
                 onSubmit={handleVerifyAdvance}
@@ -329,73 +415,67 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
             )}
         </section>
 
-        {/* Rider + Map Preview + Feedback */}
+        {/* Right Column: Payment + Items + Route + Feedback */}
         <div className="lg:col-span-6 space-y-5">
-          {/* Payment Summary (when connected to backend) */}
-          {tracking && (
-            <section className="card-surface p-5 space-y-2 text-sm">
-              <div className="flex items-center justify-between pb-2 border-b border-[#F1EDE8]">
-                <h2 className="text-base font-semibold text-[#1C1917]">
-                  Payment Summary
-                </h2>
-                <span className="px-3 py-0.5 rounded-full bg-[#FFE8D6] text-[#EA580C] text-xs font-semibold">
-                  {tracking.payment_summary.payment_status_display}
-                </span>
-              </div>
-              <div className="flex justify-between text-[#78716C]">
-                <span>Total Amount</span>
-                <span>৳{tracking.payment_summary.total_amount}</span>
-              </div>
-              <div className="flex justify-between text-[#16A34A]">
-                <span>Paid Amount</span>
-                <span>৳{tracking.payment_summary.paid_amount}</span>
-              </div>
-              <div className="flex justify-between font-semibold text-[#1C1917]">
-                <span>Remaining Due</span>
-                <span>৳{tracking.payment_summary.due_amount}</span>
-              </div>
-              {tracking.payment_summary.payment_status === "partial" &&
-                !tracking.is_cancelled && (
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    disabled={isCompletingBalance}
-                    onClick={() => void handleCompleteBalance()}
-                    className="w-full mt-2 h-11 rounded-[14px] bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-semibold transition-colors"
-                  >
-                    {isCompletingBalance
-                      ? "Completing..."
-                      : `Pay Remaining 50% (\u09F3${tracking.payment_summary.due_amount})`}
-                  </motion.button>
-                )}
+          {/* Payment Summary */}
+          <section className="card-surface p-5 space-y-2 text-sm">
+            <div className="flex items-center justify-between pb-2 border-b border-[#F1EDE8]">
+              <h2 className="text-base font-semibold text-[#1C1917]">
+                Payment Summary
+              </h2>
+              <span className="px-3 py-0.5 rounded-full bg-[#FFE8D6] text-[#EA580C] text-xs font-semibold">
+                {tracking.payment_summary.payment_status_display}
+              </span>
+            </div>
+            <div className="flex justify-between text-[#78716C]">
+              <span>Total Amount</span>
+              <span>৳{tracking.payment_summary.total_amount}</span>
+            </div>
+            <div className="flex justify-between text-[#16A34A]">
+              <span>Paid Amount</span>
+              <span>৳{tracking.payment_summary.paid_amount}</span>
+            </div>
+            <div className="flex justify-between font-semibold text-[#1C1917]">
+              <span>Remaining Due</span>
+              <span>৳{tracking.payment_summary.due_amount}</span>
+            </div>
+            {tracking.payment_summary.payment_status === "partial" &&
+              !tracking.is_cancelled && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  disabled={isCompletingBalance}
+                  onClick={() => void handleCompleteBalance()}
+                  className="w-full mt-2 h-11 rounded-[14px] bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-semibold transition-colors"
+                >
+                  {isCompletingBalance
+                    ? "Completing..."
+                    : `Pay Remaining 50% (\u09F3${tracking.payment_summary.due_amount})`}
+                </motion.button>
+              )}
+          </section>
+
+          {/* Ordered Items */}
+          {detail?.items && detail.items.length > 0 && (
+            <section className="card-surface p-5 space-y-2.5 text-sm">
+              <h2 className="text-base font-semibold text-[#1C1917] pb-2 border-b border-[#F1EDE8]">
+                Order Items
+              </h2>
+              {detail.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between text-[#1C1917]"
+                >
+                  <span>
+                    {item.quantity}x {item.item_name || item.menu_item_name}
+                  </span>
+                  <span className="font-semibold">৳{item.subtotal}</span>
+                </div>
+              ))}
             </section>
           )}
 
-          {/* Rider Card */}
-          <section className="card-surface p-5 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <span className="w-12 h-12 rounded-[14px] bg-[#FFE8D6] text-[#EA580C] flex items-center justify-center shrink-0">
-                <UserCheck size={22} strokeWidth={2} />
-              </span>
-              <div>
-                <p className="text-xs text-[#78716C]">Delivery Rider</p>
-                <p className="text-base font-semibold text-[#1C1917]">
-                  {order.riderName}
-                </p>
-                <p className="text-xs text-[#78716C]">{order.riderPhone}</p>
-              </div>
-            </div>
-
-            <a
-              href={`tel:${order.riderPhone.replace(/\s+/g, "")}`}
-              aria-label={`Call ${order.riderName}`}
-              className="w-12 h-12 rounded-[14px] bg-[#EA580C] text-white flex items-center justify-center shrink-0"
-            >
-              <Phone size={20} strokeWidth={2} />
-            </a>
-          </section>
-
-          {/* Flat Map Preview Area */}
+          {/* Route Preview */}
           <section className="card-surface p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-[#1C1917]">
@@ -403,28 +483,26 @@ export function OrderTrackingClient({ orderId }: { orderId: string }) {
               </h2>
               <span className="inline-flex items-center gap-1 text-xs font-medium text-[#16A34A]">
                 <Navigation size={14} strokeWidth={2} />
-                Live
+                {tracking.current_status_display}
               </span>
             </div>
 
-            <div className="rounded-[16px] bg-[#FFE8D6]/55 border border-[#F1EDE8] h-44 p-5 flex flex-col justify-between">
+            <div className="rounded-[16px] bg-[#FFE8D6]/55 border border-[#F1EDE8] p-5 space-y-4">
               <div className="flex items-center justify-between text-xs font-medium text-[#1C1917]">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white">
                   <Truck size={14} strokeWidth={2} className="text-[#EA580C]" />
-                  {order.shopName}
+                  {tracking.store_name}
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white">
                   <MapPin size={14} strokeWidth={2} className="text-[#16A34A]" />
-                  Mohammadpur
+                  {detail?.order_type === "pickup" ? "Self Pickup" : "Delivery"}
                 </span>
               </div>
 
-              <div className="relative h-2 bg-white rounded-full overflow-hidden">
-                <div className="h-full w-3/4 bg-[#EA580C] rounded-full" />
-              </div>
-
               <p className="text-xs text-[#78716C]">
-                Delivering to: {order.deliveryAddress}
+                {detail?.delivery_address
+                  ? `Delivering to: ${detail.delivery_address}`
+                  : "Pickup at store counter when Ready."}
               </p>
             </div>
           </section>

@@ -14,8 +14,8 @@ import type { AuthResponse, User, UserRole } from "@/types/user";
 interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
-  login: (username: string, password: string) => Promise<void>;
-  loginWithGoogle: (idToken: string, role?: UserRole) => Promise<void>;
+  login: (username: string, password: string) => Promise<User>;
+  loginWithGoogle: (idToken: string, role?: UserRole) => Promise<User>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -63,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     saveTokens({ access: data.access, refresh: data.refresh });
     setUser(data.user);
+    return data.user;
   }, []);
 
   const loginWithGoogle = useCallback(
@@ -73,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       saveTokens({ access: data.access, refresh: data.refresh });
       setUser(data.user);
+      return data.user;
     },
     []
   );

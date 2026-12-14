@@ -1,5 +1,7 @@
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions, status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -14,11 +16,34 @@ class StoreListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def get_queryset(self):
-        return (
+        queryset = (
             Store.objects.filter(is_active=True)
             .prefetch_related("menu_items")
             .order_by("-created_at")
         )
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(name__icontains=search)
+                | Q(address__icontains=search)
+                | Q(menu_items__name__icontains=search)
+            ).distinct()
+        store_type = self.request.query_params.get("store_type", "").strip()
+        if store_type:
+            queryset = queryset.filter(store_type=store_type)
+        return queryset
+
+    def create(self, request, *args, **kwargs):
+        if not (
+            request.user
+            and request.user.is_authenticated
+            and (request.user.has_role("shop_owner") or request.user.is_staff)
+        ):
+            return Response(
+                {"detail": "Only shop owners can create a store."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
@@ -76,6 +101,7 @@ class MenuItemListCreateView(generics.ListCreateAPIView):
 
     serializer_class = MenuItemSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_queryset(self):
         queryset = MenuItem.objects.select_related("store").filter(
@@ -100,3 +126,39 @@ class MenuItemListCreateView(generics.ListCreateAPIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         return super().create(request, *args, **kwargs)
+
+
+class MenuItemDetailView(generics.RetrieveUpdateDestroyAPIView):
+    """Retrieve, update, or delete a menu item for an owned store."""
+
+    serializer_class = MenuItemSerializer
+    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get_queryset(self):
+        return MenuItem.objects.select_related("store")
+
+    def _has_item_permission(self, request, item):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (item.store.owner == request.user or request.user.is_staff)
+        )
+
+    def update(self, request, *args, **kwargs):
+        item = self.get_object()
+        if not self._has_item_permission(request, item):
+            return Response(
+                {"detail": "You do not have permission to modify this menu item."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        item = self.get_object()
+        if not self._has_item_permission(request, item):
+            return Response(
+                {"detail": "You do not have permission to delete this menu item."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return super().destroy(request, *args, **kwargs)

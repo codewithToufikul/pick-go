@@ -13,12 +13,13 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
 import { resolveUserAvatarUrl } from "@/lib/api";
+import { userHasRole } from "@/types/user";
 
 const DESKTOP_LINKS = [
   { href: "/", label: "Home" },
   { href: "/#restaurants", label: "Restaurants" },
   { href: "/#offers", label: "Offers" },
-  { href: "/orders/PG-2481", label: "Track Order" },
+  { href: "/orders", label: "Track Order", customerOnly: true },
 ];
 
 export function TopNav() {
@@ -59,7 +60,9 @@ export function TopNav() {
           aria-label="Primary navigation"
           className="hidden lg:flex items-center gap-6 text-sm font-medium"
         >
-          {DESKTOP_LINKS.map((item) => {
+          {DESKTOP_LINKS.filter(
+            (item) => !(item.customerOnly && userHasRole(user, "shop_owner"))
+          ).map((item) => {
             const isActive =
               item.href === "/"
                 ? pathname === "/"
@@ -79,19 +82,6 @@ export function TopNav() {
               </Link>
             );
           })}
-          {user?.role === "shop_owner" && (
-            <Link
-              href="/dashboard"
-              aria-current={pathname.startsWith("/dashboard") ? "page" : undefined}
-              className={`transition-colors ${
-                pathname.startsWith("/dashboard")
-                  ? "text-[#EA580C] font-semibold"
-                  : "text-[#78716C] hover:text-[#1C1917]"
-              }`}
-            >
-              Dashboard
-            </Link>
-          )}
         </nav>
 
         {/* Desktop Search Bar */}
@@ -145,18 +135,27 @@ export function TopNav() {
             </span>
           </Link>
 
-          <Link
-            href="/cart"
-            className="hidden md:inline-flex items-center gap-2 h-10 px-4 rounded-[14px] bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-semibold transition-colors"
-          >
-            <ShoppingBag size={18} strokeWidth={2} />
-            <span>Cart</span>
-            {totalItems > 0 && (
-              <span className="px-1.5 py-0.5 text-xs rounded-full bg-white text-[#EA580C] font-bold">
-                {totalItems}
-              </span>
-            )}
-          </Link>
+          {userHasRole(user, "shop_owner") ? (
+            <Link
+              href="/dashboard"
+              className="hidden md:inline-flex items-center gap-2 h-10 px-4 rounded-[14px] bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-semibold transition-colors"
+            >
+              <span>Dashboard</span>
+            </Link>
+          ) : (
+            <Link
+              href="/cart"
+              className="hidden md:inline-flex items-center gap-2 h-10 px-4 rounded-[14px] bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-semibold transition-colors"
+            >
+              <ShoppingBag size={18} strokeWidth={2} />
+              <span>Cart</span>
+              {totalItems > 0 && (
+                <span className="px-1.5 py-0.5 text-xs rounded-full bg-white text-[#EA580C] font-bold">
+                  {totalItems}
+                </span>
+              )}
+            </Link>
+          )}
         </div>
       </div>
 

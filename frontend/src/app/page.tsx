@@ -106,7 +106,7 @@ export default function HomePage() {
               </motion.a>
 
               <Link
-                href="/orders/PG-2481"
+                href="/orders"
                 className="inline-flex items-center justify-center h-12 px-6 rounded-[14px] bg-white border border-[#F1EDE8] hover:border-[#EA580C] text-sm font-semibold text-[#1C1917] transition-colors"
               >
                 Track Order

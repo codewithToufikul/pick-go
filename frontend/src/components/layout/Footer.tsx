@@ -36,7 +36,7 @@ export function Footer() {
             </li>
             <li>
               <Link
-                href="/orders/PG-2481"
+                href="/orders"
                 className="hover:text-white transition-colors"
               >
                 Track Order

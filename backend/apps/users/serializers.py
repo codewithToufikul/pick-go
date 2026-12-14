@@ -90,8 +90,17 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    """Serializer for public customer registration (always assigns `customer` role)."""
+    """Serializer for public registration (allows `customer` or `shop_owner`)."""
 
+    role = serializers.ChoiceField(
+        choices=[
+            (Role.Code.CUSTOMER, "Customer"),
+            (Role.Code.SHOP_OWNER, "Shop Owner"),
+        ],
+        default=Role.Code.CUSTOMER,
+        write_only=True,
+        required=False,
+    )
     password = serializers.CharField(
         write_only=True,
         required=True,
@@ -112,6 +121,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             "email",
             "password",
             "password2",
+            "role",
             "first_name",
             "last_name",
             "phone",
@@ -143,12 +153,13 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         validated_data.pop("password2")
+        role_code = validated_data.pop("role", Role.Code.CUSTOMER)
         password = validated_data.pop("password")
         with transaction.atomic():
             user = User(**validated_data)
             user.set_password(password)
             user.save()
-            user.assign_role(Role.Code.CUSTOMER)
+            user.assign_role(role_code)
         return user
 
 
