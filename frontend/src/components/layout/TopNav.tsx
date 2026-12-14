@@ -79,6 +79,19 @@ export function TopNav() {
               </Link>
             );
           })}
+          {user?.role === "shop_owner" && (
+            <Link
+              href="/dashboard"
+              aria-current={pathname.startsWith("/dashboard") ? "page" : undefined}
+              className={`transition-colors ${
+                pathname.startsWith("/dashboard")
+                  ? "text-[#EA580C] font-semibold"
+                  : "text-[#78716C] hover:text-[#1C1917]"
+              }`}
+            >
+              Dashboard
+            </Link>
+          )}
         </nav>
 
         {/* Desktop Search Bar */}
