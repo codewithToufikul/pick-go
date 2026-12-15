@@ -293,6 +293,17 @@ class Phase4PaymentAndOrderLifecycleTests(APITestCase):
         self.assertEqual(track_res.status_code, status.HTTP_200_OK)
         self.assertEqual(track_res.data["item_quantity"], 4)
         self.assertEqual(len(track_res.data["ordered_items"]), 2)
+        self.assertEqual(track_res.data["current_status"], Order.Status.PICKED_UP)
+        self.assertEqual(track_res.data["payment_summary"]["payment_status"], Order.PaymentStatus.PAID)
+        self.assertEqual(Decimal(str(track_res.data["payment_summary"]["due_amount"])), Decimal("0.00"))
         self.assertIn("created_at", track_res.data)
+
+        # Customer submits post-order feedback
+        fb_res = self.client.post(
+            reverse("order-feedback", kwargs={"pk": order_id}),
+            {"rating": 5, "review": "Fast pickup and fresh food!"},
+            format="json",
+        )
+        self.assertEqual(fb_res.status_code, status.HTTP_201_CREATED)
 
 

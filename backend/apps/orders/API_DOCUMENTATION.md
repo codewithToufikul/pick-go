@@ -40,3 +40,9 @@ Authentication: JWT Bearer Token (`Authorization: Bearer <access_token>`) for al
 - **Complete Remaining 50% Balance:** `POST /api/orders/<order_id>/complete-payment/` with `{ "payment_method": "cash_on_delivery" }` (sets `payment_status: "paid"`).
 - **Payment History:** `GET /api/orders/<order_id>/payments/history/`
 - **Customer Feedback:** `POST /api/orders/<order_id>/feedback/` with `{ "rating": 5, "review": "..." }`
+
+
+## 3. Payment Gateway & COD 50% Advance Policy
+- **Gateway-Independent Architecture:** Payment initiation (`/payments/initiate/`) and HMAC-SHA256 webhook verification (`/payments/webhook/`) are decoupled from specific merchant SDKs so bKash, Nagad, or SSLCommerz credentials can be plugged in via environment variables without changing order lifecycle logic.
+- **COD Orders (50/50 Split Policy):** Even when a customer selects Cash on Delivery (`cash_on_delivery`) for the remaining balance, the mandatory **50% advance payment** must be initiated and verified online (via bKash/Nagad/Card or gateway webhook) before the order transitions from `pending` to `confirmed`. Once confirmed and delivered, the shop owner collects the remaining 50% cash and marks it complete via `POST /api/orders/<order_id>/complete-payment/`.
+- **Tracking Response Compatibility:** `GET /api/orders/<order_id>/track/` returns standardized `current_status`, `current_status_display`, and `payment_summary` (`payment_status`, `total_amount`, `advance_amount`, `remaining_amount`, `paid_amount`, `due_amount`) directly consumed by the Next.js frontend.

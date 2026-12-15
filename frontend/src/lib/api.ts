@@ -413,15 +413,53 @@ export async function verifyAdvancePayment(
     transaction_id?: string;
   },
   token?: string | null
-): Promise<{ message: string; order: BackendOrder }> {
-  return apiFetch<{ message: string; order: BackendOrder }>(
-    `/orders/${orderId}/verify-advance/`,
-    {
-      method: "POST",
-      token,
-      body: JSON.stringify(payload),
-    }
-  );
+): Promise<{ message: string; order?: BackendOrder }> {
+  const gatewayName =
+    payload.payment_method === "bkash"
+      ? "bkash_pg"
+      : payload.payment_method === "nagad"
+        ? "nagad_pg"
+        : payload.payment_method === "card"
+          ? "sslcommerz_card"
+          : "cod_advance_pg";
+
+  const initRes = await apiFetch<{
+    message: string;
+    payment: {
+      transaction_id: string;
+      amount: string;
+      test_webhook_simulation?: {
+        header: { "X-Payment-Signature": string };
+        payload: Record<string, unknown>;
+      };
+    };
+  }>(`/orders/${orderId}/payments/initiate/`, {
+    method: "POST",
+    token,
+    body: JSON.stringify({
+      payment_type: "advance",
+      payment_method: payload.payment_method,
+      gateway_name: gatewayName,
+    }),
+  });
+
+  if (initRes.payment?.test_webhook_simulation) {
+    const sim = initRes.payment.test_webhook_simulation;
+    return apiFetch<{ message: string; order?: BackendOrder }>(
+      "/orders/payments/webhook/",
+      {
+        method: "POST",
+        headers: {
+          "X-Payment-Signature": sim.header["X-Payment-Signature"],
+        },
+        body: JSON.stringify(sim.payload),
+      }
+    );
+  }
+
+  return {
+    message: `${initRes.message} (TXN: ${initRes.payment.transaction_id})`,
+  };
 }
 
 export async function submitOrderFeedback(
