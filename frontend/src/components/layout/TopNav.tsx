@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
+  LogOut,
   MapPin,
   Search,
   ShoppingBag,
@@ -25,10 +26,15 @@ const DESKTOP_LINKS = [
 export function TopNav() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { totalItems } = useCart();
   const [query, setQuery] = useState("");
   const avatarUrl = resolveUserAvatarUrl(user);
+
+  async function handleLogout() {
+    await logout();
+    router.push("/");
+  }
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
@@ -134,6 +140,18 @@ export function TopNav() {
                 : "Login"}
             </span>
           </Link>
+
+          {user && (
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              aria-label="Logout"
+              title="Logout"
+              className="flex items-center justify-center w-10 h-10 rounded-[14px] border border-[#F1EDE8] bg-white text-[#78716C] hover:text-[#EA580C] hover:border-[#EA580C] transition-colors"
+            >
+              <LogOut size={18} strokeWidth={2} />
+            </button>
+          )}
 
           {userHasRole(user, "shop_owner") ? (
             <Link

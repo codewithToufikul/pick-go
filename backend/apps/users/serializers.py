@@ -164,9 +164,18 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
-    """Include basic user profile info alongside JWT access and refresh tokens."""
+    """Allow login with username, email, or phone and include user profile."""
 
     def validate(self, attrs):
+        identifier = (attrs.get(self.username_field) or "").strip()
+        if identifier and not User.objects.filter(username=identifier).exists():
+            matched_user = (
+                User.objects.filter(email__iexact=identifier).first()
+                or User.objects.filter(phone=identifier).first()
+            )
+            if matched_user:
+                attrs[self.username_field] = matched_user.username
+
         data = super().validate(attrs)
         data["user"] = UserSerializer(self.user).data
         return data
