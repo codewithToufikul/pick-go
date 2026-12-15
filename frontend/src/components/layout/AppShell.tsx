@@ -3,6 +3,7 @@ import { TopNav } from "@/components/layout/TopNav";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { Footer } from "@/components/layout/Footer";
 import { CartBar } from "@/components/cart/CartBar";
+import { SwitchShopModal } from "@/components/cart/SwitchShopModal";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -16,6 +17,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Suspense fallback={null}>
         <CartBar />
         <BottomNav />
+        <SwitchShopModal />
       </Suspense>
       <Footer />
     </div>

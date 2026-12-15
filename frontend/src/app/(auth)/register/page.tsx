@@ -61,7 +61,7 @@ export default function RegisterPage() {
 
       saveTokens({ access: data.access, refresh: data.refresh });
       await refreshProfile();
-      router.push("/");
+      router.push(role === "shop_owner" ? "/dashboard" : "/");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not create account."

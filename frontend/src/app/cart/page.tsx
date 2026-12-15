@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowRight,
   MapPin,
   Minus,
   Plus,
+  Tag,
   Trash2,
   Utensils,
 } from "lucide-react";
@@ -18,8 +20,34 @@ import { useCart } from "@/hooks/useCart";
 
 function CartContent() {
   const { user } = useAuth();
-  const { items, subtotal, total, updateQuantity, removeItem } = useCart();
+  const {
+    items,
+    subtotal,
+    discount,
+    promoCode,
+    total,
+    updateQuantity,
+    removeItem,
+    applyPromo,
+    removePromo,
+  } = useCart();
+  const [promoInput, setPromoInput] = useState("");
+  const [promoMessage, setPromoMessage] = useState("");
+  const [promoError, setPromoError] = useState("");
   const address = user?.address || "House 14, Road 6, Mohammadpur, Dhaka";
+
+  function handleApplyPromo(e: FormEvent) {
+    e.preventDefault();
+    setPromoError("");
+    setPromoMessage("");
+    const res = applyPromo(promoInput);
+    if (res.ok) {
+      setPromoMessage(res.message);
+      setPromoInput("");
+    } else {
+      setPromoError(res.message);
+    }
+  }
 
   if (items.length === 0) {
     return (
@@ -151,6 +179,12 @@ function CartContent() {
                 <span>Subtotal</span>
                 <span>৳{subtotal}</span>
               </div>
+              {discount > 0 && (
+                <div className="flex justify-between text-[#16A34A] font-medium">
+                  <span>Promo ({promoCode})</span>
+                  <span>-৳{discount}</span>
+                </div>
+              )}
               <div className="flex justify-between text-[#16A34A]">
                 <span>Delivery</span>
                 <span>Free</span>
@@ -160,6 +194,46 @@ function CartContent() {
                 <span>৳{total}</span>
               </div>
             </div>
+
+            {promoCode ? (
+              <div className="flex items-center justify-between px-3 py-2 rounded-[12px] bg-[#16A34A]/10 text-xs font-semibold text-[#16A34A]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Tag size={14} strokeWidth={2} />
+                  {promoCode} applied
+                </span>
+                <button
+                  type="button"
+                  onClick={removePromo}
+                  className="underline"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleApplyPromo} className="space-y-1.5">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value)}
+                    placeholder="Promo code (PICK30)"
+                    className="flex-1 h-10 px-3 bg-[#FFFBF5] border border-[#F1EDE8] rounded-[12px] text-xs text-[#1C1917] focus:outline-none focus:border-[#EA580C]"
+                  />
+                  <button
+                    type="submit"
+                    className="h-10 px-3.5 rounded-[12px] bg-[#1C1917] text-white text-xs font-semibold"
+                  >
+                    Apply
+                  </button>
+                </div>
+                {promoMessage && (
+                  <p className="text-xs text-[#16A34A]">{promoMessage}</p>
+                )}
+                {promoError && (
+                  <p className="text-xs text-[#EA580C]">{promoError}</p>
+                )}
+              </form>
+            )}
 
             <Link
               href="/checkout"

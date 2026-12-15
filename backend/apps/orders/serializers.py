@@ -42,6 +42,7 @@ class PaymentSerializer(serializers.ModelSerializer):
             "payment_type_display",
             "amount",
             "payment_method",
+            "gateway_name",
             "transaction_id",
             "payment_status",
             "payment_status_display",
@@ -74,6 +75,7 @@ class OrderSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     payment_status_display = serializers.CharField(source="get_payment_status_display", read_only=True)
     due_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    has_unsettled_payment_on_cancel = serializers.BooleanField(read_only=True)
     items = OrderItemSerializer(many=True, read_only=True)
     payments = PaymentSerializer(many=True, read_only=True)
     feedback = CustomerFeedbackSerializer(read_only=True)
@@ -98,11 +100,25 @@ class OrderSerializer(serializers.ModelSerializer):
             "remaining_amount",
             "paid_amount",
             "due_amount",
+            "has_unsettled_payment_on_cancel",
             "transaction_id",
             "delivery_address",
             "items",
             "payments",
             "feedback",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "customer",
+            "status",
+            "payment_status",
+            "total_amount",
+            "advance_amount",
+            "remaining_amount",
+            "paid_amount",
+            "transaction_id",
             "created_at",
             "updated_at",
         ]
@@ -127,6 +143,9 @@ class OrderCreateSerializer(serializers.ModelSerializer):
         order_type = attrs.get("order_type", Order.OrderType.PICKUP)
         delivery_address = (attrs.get("delivery_address") or "").strip()
 
+        if not store.is_active:
+            raise serializers.ValidationError({"store": f"Store '{store.name}' is currently inactive."})
+
         if not items_data:
             raise serializers.ValidationError({"items": "At least one menu item is required."})
 
@@ -141,7 +160,7 @@ class OrderCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"items": f"'{menu_item.name}' does not belong to store '{store.name}'."}
                 )
-            if hasattr(menu_item, "is_available") and not menu_item.is_available:
+            if not menu_item.is_available:
                 raise serializers.ValidationError(
                     {"items": f"'{menu_item.name}' is currently unavailable."}
                 )
@@ -158,7 +177,6 @@ class OrderCreateSerializer(serializers.ModelSerializer):
             **validated_data,
         )
 
-        # Create items individually so snapshots (item_name, unit_price, subtotal) & totals auto-populate
         for entry in items_data:
             menu_item = entry["menu_item"]
             OrderItem.objects.create(
@@ -177,10 +195,24 @@ class OrderStatusUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=Order.Status.choices)
 
 
-class AdvancePaymentVerifySerializer(serializers.Serializer):
-    payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices, required=False)
-    paid_amount = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
-    transaction_id = serializers.CharField(max_length=100, required=False, allow_blank=True)
+class PaymentInitiateSerializer(serializers.Serializer):
+    payment_type = serializers.ChoiceField(
+        choices=Payment.PaymentType.choices,
+        default=Payment.PaymentType.ADVANCE,
+    )
+    payment_method = serializers.ChoiceField(
+        choices=Order.PaymentMethod.choices,
+        required=False,
+    )
+    gateway_name = serializers.CharField(max_length=50, required=False, default="generic_gateway")
+
+
+class PaymentWebhookSerializer(serializers.Serializer):
+    transaction_id = serializers.CharField(max_length=100)
+    order_id = serializers.IntegerField()
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2)
+    status = serializers.ChoiceField(choices=["SUCCESS", "FAILED"])
+    gateway_name = serializers.CharField(max_length=50, required=False, default="generic_gateway")
 
 
 class FinalPaymentCompleteSerializer(serializers.Serializer):

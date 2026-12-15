@@ -7,23 +7,48 @@ import { ArrowRight, Clock, ReceiptText } from "lucide-react";
 import { RequireAuth } from "@/components/auth/RequireAuth";
 import { EmptyOrdersIllustration } from "@/components/illustrations/FlatIllustrations";
 import { AppShell } from "@/components/layout/AppShell";
-import { fetchOrders } from "@/lib/api";
+import { fetchOrders, type BackendOrder } from "@/lib/api";
 import { getStoredTokens } from "@/lib/auth";
-import { MOCK_ORDERS, type MockOrder } from "@/lib/mock-data";
 
 function OrdersListContent() {
-  const [orders, setOrders] = useState<MockOrder[]>(MOCK_ORDERS);
+  const [orders, setOrders] = useState<BackendOrder[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     const tokens = getStoredTokens();
-    fetchOrders(tokens?.access).then((data) => {
-      if (active) setOrders(data);
-    });
+    if (!tokens) {
+      Promise.resolve().then(() => {
+        if (active) setIsLoading(false);
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    fetchOrders(tokens.access)
+      .then((data) => {
+        if (active) setOrders(data);
+      })
+      .catch(() => {
+        if (active) setOrders([]);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
     return () => {
       active = false;
     };
   }, []);
+
+  if (isLoading) {
+    return (
+      <div className="card-surface p-8 text-center text-sm text-[#78716C]">
+        Loading your orders...
+      </div>
+    );
+  }
 
   if (orders.length === 0) {
     return (
@@ -70,26 +95,30 @@ function OrdersListContent() {
                   </span>
                   <div>
                     <p className="text-base font-semibold text-[#1C1917]">
-                      {order.shopName}{" "}
+                      {order.store_name}{" "}
                       <span className="text-sm font-medium text-[#78716C]">
-                        ({order.orderNumber})
+                        (#PG-{order.id})
                       </span>
                     </p>
                     <p className="text-xs text-[#78716C] flex items-center gap-1 mt-0.5">
                       <Clock size={13} strokeWidth={2} />
-                      {order.createdAt}
+                      {new Date(order.created_at).toLocaleString()}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3">
                   <span className="px-3 py-1 rounded-full bg-[#FFE8D6] text-[#EA580C] text-xs font-semibold">
-                    {order.status}
+                    {order.status_display || order.status}
                   </span>
                   <span className="text-base font-semibold text-[#1C1917]">
-                    ৳{order.total}
+                    ৳{order.total_amount}
                   </span>
-                  <ArrowRight size={18} strokeWidth={2} className="text-[#78716C]" />
+                  <ArrowRight
+                    size={18}
+                    strokeWidth={2}
+                    className="text-[#78716C]"
+                  />
                 </div>
               </div>
             </Link>

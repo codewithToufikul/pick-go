@@ -1,8 +1,10 @@
+﻿import uuid
 from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 from apps.stores.models import MenuItem, Store
 
@@ -86,7 +88,18 @@ class Order(models.Model):
 
     @property
     def due_amount(self):
+        if self.status == self.Status.CANCELLED:
+            return Decimal("0.00")
         return max(Decimal("0.00"), self.total_amount - self.paid_amount)
+
+    @property
+    def has_unsettled_payment_on_cancel(self):
+        """Indicates an advance/partial payment was collected before cancellation."""
+        return (
+            self.status == self.Status.CANCELLED
+            and self.paid_amount > Decimal("0.00")
+            and self.payment_status != self.PaymentStatus.REFUNDED
+        )
 
     def calculate_totals(self):
         """Calculates total_amount, 50% advance_amount, and remaining_amount from OrderItems."""
@@ -121,14 +134,15 @@ class Order(models.Model):
         self.paid_amount = verified_total
         self.remaining_amount = max(Decimal("0.00"), self.total_amount - verified_total)
 
-        if self.total_amount > Decimal("0.00") and verified_total >= self.total_amount:
-            self.payment_status = self.PaymentStatus.PAID
-        elif verified_total >= self.advance_amount and verified_total > Decimal("0.00"):
-            self.payment_status = self.PaymentStatus.PARTIAL
-            if self.status == self.Status.PENDING:
-                self.status = self.Status.CONFIRMED
-        else:
-            self.payment_status = self.PaymentStatus.UNPAID
+        if self.payment_status != self.PaymentStatus.REFUNDED:
+            if self.total_amount > Decimal("0.00") and verified_total >= self.total_amount:
+                self.payment_status = self.PaymentStatus.PAID
+            elif verified_total >= self.advance_amount and verified_total > Decimal("0.00"):
+                self.payment_status = self.PaymentStatus.PARTIAL
+                if self.status == self.Status.PENDING:
+                    self.status = self.Status.CONFIRMED
+            else:
+                self.payment_status = self.PaymentStatus.UNPAID
 
         self.save(
             update_fields=[
@@ -184,10 +198,14 @@ class OrderItem(models.Model):
 
     def clean(self):
         if self.order_id and self.menu_item_id:
+            if not self.order.store.is_active:
+                raise ValidationError(f"Store '{self.order.store.name}' is currently inactive.")
             if self.menu_item.store_id != self.order.store_id:
                 raise ValidationError(
                     f"MenuItem '{self.menu_item.name}' does not belong to store '{self.order.store.name}'."
                 )
+            if not self.pk and not self.menu_item.is_available:
+                raise ValidationError(f"MenuItem '{self.menu_item.name}' is currently unavailable.")
 
     def save(self, *args, **kwargs):
         if self.menu_item_id:
@@ -238,24 +256,56 @@ class Payment(models.Model):
         choices=Order.PaymentMethod.choices,
         default=Order.PaymentMethod.BKASH,
     )
+    gateway_name = models.CharField(max_length=50, default="generic_gateway")
     transaction_id = models.CharField(max_length=100, blank=True)
     payment_status = models.CharField(
         max_length=20,
         choices=Status.choices,
         default=Status.PENDING,
     )
+    gateway_response = models.JSONField(default=dict, blank=True)
     payment_date = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["transaction_id"],
+                condition=~Q(transaction_id=""),
+                name="unique_non_empty_payment_transaction_id",
+            )
+        ]
+
+    @staticmethod
+    def generate_transaction_id(order_id, payment_type):
+        token = uuid.uuid4().hex[:10].upper()
+        prefix = "ADV" if payment_type == Payment.PaymentType.ADVANCE else "BAL"
+        return f"PG-{prefix}-{order_id}-{token}"
 
     def clean(self):
         if self.order_id:
+            if self.order.status == Order.Status.CANCELLED and self.payment_status != self.Status.REFUNDED:
+                raise ValidationError("Cannot record new payments for a cancelled order.")
+
             if self.payment_type == self.PaymentType.ADVANCE and self.amount < self.order.advance_amount:
                 raise ValidationError(
                     f"Advance payment must be at least 50% ({self.order.advance_amount} BDT)."
                 )
+
             if self.payment_type == self.PaymentType.BALANCE and self.order.payment_status == Order.PaymentStatus.UNPAID:
                 raise ValidationError("Advance payment must be verified before recording balance payment.")
 
+            if self.transaction_id:
+                duplicate_qs = Payment.objects.filter(transaction_id=self.transaction_id)
+                if self.pk:
+                    duplicate_qs = duplicate_qs.exclude(pk=self.pk)
+                if duplicate_qs.exists():
+                    raise ValidationError(
+                        f"Duplicate transaction ID '{self.transaction_id}' is not allowed."
+                    )
+
     def save(self, *args, **kwargs):
+        if not self.transaction_id and self.order_id:
+            self.transaction_id = self.generate_transaction_id(self.order_id, self.payment_type)
         self.full_clean()
         super().save(*args, **kwargs)
         if self.transaction_id and self.payment_status == self.Status.VERIFIED:

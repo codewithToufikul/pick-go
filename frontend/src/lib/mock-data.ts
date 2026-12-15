@@ -6,6 +6,15 @@ export type ShopCategory =
   | "Dessert"
   | "Drinks";
 
+export interface StoreReview {
+  id: number;
+  customerName: string;
+  rating: number;
+  review: string;
+  storeStatus: string;
+  createdAt: string;
+}
+
 export interface MockShop {
   id: string;
   name: string;
@@ -20,6 +29,7 @@ export interface MockShop {
   iconName: "flame" | "utensils" | "pizza" | "coffee";
   address: string;
   isOpen: boolean;
+  reviews?: StoreReview[];
 }
 
 export interface MockMenuItem {
@@ -30,6 +40,7 @@ export interface MockMenuItem {
   price: number;
   category: string;
   tintBg: string;
+  image?: string | null;
   isAvailable: boolean;
 }
 
