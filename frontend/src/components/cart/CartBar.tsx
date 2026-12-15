@@ -3,13 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, ShoppingBag } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
 import { useCart } from "@/hooks/useCart";
+import { userHasRole } from "@/types/user";
 
 export function CartBar() {
   const pathname = usePathname();
+  const { user } = useAuth();
   const { totalItems, total } = useCart();
 
   if (
+    userHasRole(user, "shop_owner") ||
     totalItems === 0 ||
     pathname === "/cart" ||
     pathname === "/checkout"

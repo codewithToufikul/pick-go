@@ -131,10 +131,19 @@ export function ShopDetailClient({ shopId }: { shopId: string }) {
                 >
                   <div className="flex items-start gap-3.5 min-w-0">
                     <div
-                      className="w-16 h-16 rounded-[14px] flex items-center justify-center text-[#EA580C] shrink-0"
+                      className="w-16 h-16 rounded-[14px] flex items-center justify-center text-[#EA580C] shrink-0 overflow-hidden"
                       style={{ backgroundColor: item.tintBg }}
                     >
-                      <Utensils size={22} strokeWidth={2} />
+                      {item.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Utensils size={22} strokeWidth={2} />
+                      )}
                     </div>
                     <div className="min-w-0 space-y-1">
                       <h3 className="font-semibold text-base text-[#1C1917]">
@@ -195,6 +204,41 @@ export function ShopDetailClient({ shopId }: { shopId: string }) {
               );
             })}
           </div>
+
+          {shop.reviews && shop.reviews.length > 0 && (
+            <div className="pt-4 space-y-3">
+              <h2 className="text-xl font-semibold text-[#1C1917]">
+                Customer Reviews ({shop.reviews.length})
+              </h2>
+              <div className="space-y-3">
+                {shop.reviews.map((rev) => (
+                  <div key={rev.id} className="card-surface p-4 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-[#1C1917]">
+                        {rev.customerName}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#EA580C]">
+                        <Star
+                          size={14}
+                          strokeWidth={2}
+                          className="fill-[#EA580C]"
+                        />
+                        {rev.rating}/5
+                      </span>
+                    </div>
+                    {rev.storeStatus && (
+                      <p className="text-xs font-medium text-[#16A34A]">
+                        {rev.storeStatus}
+                      </p>
+                    )}
+                    {rev.review && (
+                      <p className="text-sm text-[#78716C]">{rev.review}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Desktop Sticky Cart Summary */}

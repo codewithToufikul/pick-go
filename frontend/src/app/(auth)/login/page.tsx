@@ -8,6 +8,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { useAuth } from "@/hooks/useAuth";
+import { userHasRole } from "@/types/user";
 
 function LoginForm() {
   const router = useRouter();
@@ -26,8 +27,10 @@ function LoginForm() {
     setError("");
     setIsSubmitting(true);
     try {
-      await login(identifier.trim(), password);
-      const nextUrl = searchParams.get("next") || "/";
+      const loggedIn = await login(identifier.trim(), password);
+      const nextUrl =
+        searchParams.get("next") ||
+        (userHasRole(loggedIn, "shop_owner") ? "/dashboard" : "/");
       router.push(nextUrl);
     } catch (err) {
       setError(
